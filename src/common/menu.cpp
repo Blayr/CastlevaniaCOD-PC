@@ -58,6 +58,7 @@ void KeysLoad(const std::string& setting, const std::string& value);  // keyboar
 bool g_fps_counter = false;
 bool g_pause_on_focus_loss = true;
 extern bool g_discord_presence;  // presence.cpp
+void PresenceFrame();            // presence.cpp: pass on the switch and sample at most once a second
 bool PresenceAvailable();        // presence.cpp: there is a Discord application to show it as
 uint32_t g_menu_key = VK_F10;  // virtual key that opens the menu
 bool g_launcher_keep_open = false;  // the launcher's, kept when the game writes the file
@@ -1927,6 +1928,7 @@ void MenuToRenderer() {
 
 void MenuUi(double fps) {
     SettingsWatch();
+    PresenceFrame();
     MenuToRenderer();
     if (!g_scaled) return;
     PollKeys();

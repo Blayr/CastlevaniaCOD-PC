@@ -122,7 +122,9 @@ class Discord(threading.Thread):
                         body, buffer = buffer[8:8 + size], buffer[8 + size:]
                         got.append((time.monotonic(), op, body))
                         if op == 0:  # in two pieces, as a pipe may give them
-                            ready = message(1, b'{"cmd":"DISPATCH","evt":"READY","data":{"v":1}}')
+                            dispatch = {"cmd": "DISPATCH", "evt": "READY", "data": {"v": 1}}
+                            separators = (",", ":") if len(self.connections) == 1 else (", ", ": ")
+                            ready = message(1, json.dumps(dispatch, separators=separators).encode())
                             self.end.write(ready[:5])
                             time.sleep(0.7)
                             self.end.write(ready[5:] + message(3, b'{"ping":1}'))

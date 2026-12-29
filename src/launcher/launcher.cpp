@@ -88,6 +88,7 @@ extern char** environ;
 #include "../common/crest.h"
 #include "../common/keys.h"
 #include "../common/marks.h"
+#include "../common/presence_rules.h"
 #include "../common/settings_version.h"
 #include "../common/translation_packs.h"
 #include "../common/words.h"
@@ -4653,7 +4654,7 @@ struct Settings {
     bool fps_counter = false;
     bool pause_on_focus_loss = true;
     bool discord_presence = true;  // the status on the player's Discord profile (presence.cpp)
-    bool discord_id = false;       // the settings file names a Discord application of the player's own
+    bool discord_available = false;  // the effective application ID is valid
     uint32_t menu_key = VK_F10;
     KeyMap keys = DefaultKeys();   // the keyboard's two keys of each input (common/keys.h: key_<name>), 0 none
     bool keep_open = false;        // the launcher's own
@@ -4745,7 +4746,8 @@ struct Settings {
         fps_counter = rest["fps_counter"].value_or(fps_counter);
         pause_on_focus_loss = rest["pause_on_focus_loss"].value_or(pause_on_focus_loss);
         discord_presence = rest["discord_presence"].value_or(discord_presence);
-        discord_id = !rest["discord_application_id"].value_or(std::string()).empty();
+        discord_available = presence::ValidAppId(
+            presence::AppId(rest["discord_application_id"].value_or(std::string()), CV_DISCORD_APP_ID));
         menu_key = rest["menu_key"].value_or(menu_key);
         for (int i = 0; i < cv::kKeyInputCount; i++)
             if (const toml::array* a = rest[std::string("key_") + cv::kKeyInputs[i].name].as_array())
@@ -4939,7 +4941,7 @@ struct Settings {
         d.problem = problem;
         d.problem_line = problem_line;
         d.keep_open = keep_open;
-        d.discord_id = discord_id;
+        d.discord_available = discord_available;
         d.language = language;
         d.game_language = game_language;
         d.release = release;  // which game, not how it plays
@@ -7436,7 +7438,7 @@ private:
         ToggleRight("pause", settings_.pause_on_focus_loss);
         EndSetting();
         // only with a Discord application to show it as: the build's, or the settings file's
-        if (settings_.discord_id || sizeof(CV_DISCORD_APP_ID) > 1) {
+        if (settings_.discord_available) {
             BeginSetting(T("Discord status"), T("Shows the area you are in, your level and your time played on your "
                                                 "Discord profile, while the Discord app runs on this PC."));
             ToggleRight("discord", settings_.discord_presence);

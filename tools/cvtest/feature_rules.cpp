@@ -439,6 +439,15 @@ void PresenceRules() {
         assert(play(map, 1, 0, false).details == (named ? AreaName(map) : "Exploring"));
     }
 
+    assert(!ValidAppId(AppId("", "")));
+    assert(ValidAppId(AppId("", "12345678901234567")));
+    assert(ValidAppId(AppId("12345678901234567", "")));
+    assert(!ValidAppId(AppId("invalid", "12345678901234567")));
+    assert(HasEvent(R"({"evt":"READY"})", "READY"));
+    assert(HasEvent("{\"evt\" :\n \"READY\"}", "READY"));
+    assert(!HasEvent(R"({"evt":null})", "READY"));
+    assert(!HasEvent(R"({"evt":"READY_AGAIN"})", "READY"));
+    assert(!HasEvent(R"({"evt":"READY)", "READY"));
     assert(ValidAppId("12345678901234567") && ValidAppId("12345678901234567890"));
     for (const char* bad : {"", "1234567890123456", "123456789012345678901", "1234567890123456x", "12345678901234567 "})
         assert(!ValidAppId(bad));

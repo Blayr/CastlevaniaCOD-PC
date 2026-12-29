@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace presence {
@@ -61,6 +62,25 @@ inline Activity Describe(const State& s) {
 // an application ID is a snowflake: digits alone
 inline bool ValidAppId(const std::string& id) {
     return id.size() >= 17 && id.size() <= 20 && id.find_first_not_of("0123456789") == std::string::npos;
+}
+
+// A file override takes precedence even if invalid. Both UIs must agree
+// on whether a switch can actually start a connection.
+inline std::string AppId(const std::string& configured, const std::string& built) {
+    return configured.empty() ? built : configured;
+}
+
+// Discord's event names are simple strings. Allow JSON whitespace around
+// the colon, e.g. a READY dispatch formatted by a compatible client.
+inline bool HasEvent(std::string_view body, std::string_view name) {
+    constexpr std::string_view space = " \t\r\n";
+    auto pos = body.find("\"evt\"");
+    if (pos == body.npos) return false;
+    pos = body.find_first_not_of(space, pos + 5);
+    if (pos == body.npos || body[pos] != ':') return false;
+    pos = body.find_first_not_of(space, pos + 1);
+    return pos != body.npos && body[pos] == '"' && body.substr(pos + 1).starts_with(name) &&
+           pos + 1 + name.size() < body.size() && body[pos + 1 + name.size()] == '"';
 }
 
 inline std::string Quote(const std::string& s) {

@@ -7,7 +7,7 @@
 // empty here) or the settings file's discord_application_id. Without one, nothing connects. The picture is that
 // application's art asset "icon", or discord_image, another's name or an https address.
 //
-// The game's thread reads the state (KeyboardPad, once a second); a thread of its own talks to Discord, so a Discord
+// The UI reads the state (MenuUi, once a second); a thread of its own talks to Discord, so a Discord
 // that hangs never holds the game. A game a test drives connects nowhere but to CV_PRESENCE_PIPE, the test's own
 // (tools/cvtest/presence_test.py).
 #ifdef _WIN32
@@ -56,7 +56,10 @@ using Clock = std::chrono::steady_clock;
 
 int64_t Now() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
 
-std::string AppId() { return g_discord_application_id.empty() ? CV_DISCORD_APP_ID : g_discord_application_id; }
+// Settings are loaded before GameInit. Only the UI owns the SDK's plain bool
+// after that. The pipe thread sees an atomic copy, never the ImGui binding.
+bool available = false;
+std::atomic<bool> enabled{false};
 
 // Discord's end: a named pipe on Windows, a socket on Linux. Reads never wait
 class Pipe {
@@ -119,12 +122,15 @@ public:
             if (!there) return true;
             if (!ReadFile(h_, b, there < sizeof(b) ? there : DWORD(sizeof(b)), &n, nullptr) || !n) return false;
             in.append(b, n);
+            if (in.size() >= size_t(presence::kMaxBody) + 8) return true;
         }
 #else
         for (;;) {
             ssize_t n = recv(fd_, b, sizeof(b), MSG_DONTWAIT);
-            if (n > 0) in.append(b, size_t(n));
-            else if (n < 0 && errno == EINTR) continue;
+            if (n > 0) {
+                in.append(b, size_t(n));
+                if (in.size() >= size_t(presence::kMaxBody) + 8) return true;
+            } else if (n < 0 && errno == EINTR) continue;
             else return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
         }
 #endif
@@ -176,7 +182,7 @@ void Run(const std::string app_id, const std::string image, const std::string te
         Common().sent = {};
     };
     for (;; std::this_thread::sleep_for(std::chrono::milliseconds(500))) {
-        if (!g_discord_presence) {
+        if (!enabled) {
             if (open) drop("turned off");
             tried = Now() - kRetry;  // on again: at once
             continue;
@@ -204,10 +210,10 @@ void Run(const std::string app_id, const std::string image, const std::string te
                     drop(nullptr);
                     return;
                 }
-            } else if (body.find("\"evt\":\"READY\"") != std::string::npos) {
+            } else if (op == presence::kFrame && presence::HasEvent(body, "READY")) {
                 ready = true;
                 LOGR("discord: connected");
-            } else if (body.find("\"evt\":\"ERROR\"") != std::string::npos) {
+            } else if (op == presence::kFrame && presence::HasEvent(body, "ERROR")) {
                 LOGR("discord: %s", body.c_str());
             }
         }
@@ -220,7 +226,7 @@ void Run(const std::string app_id, const std::string image, const std::string te
             std::lock_guard lock(Common().m);
             now = Common().now;
         }
-        if (!ready || !schedule.Due(now, Now())) continue;
+        if (!enabled || !ready || !schedule.Due(now, Now())) continue;
         if (!pipe.Write(presence::Set(now, image, since, Pid(), ++nonce))) {
             drop("disconnected");
             continue;
@@ -234,25 +240,39 @@ void Run(const std::string app_id, const std::string image, const std::string te
 }  // namespace
 
 // a Discord application to show it as: without one the settings menu has no switch for it
-bool PresenceAvailable() { return presence::ValidAppId(AppId()); }
+bool PresenceAvailable() { return available; }
 
 // the game's start (setup.cpp GameInit), the settings read
 void PresenceInit() {
-    const std::string id = AppId(), test = TestSwitch("CV_PRESENCE_PIPE");
-    if (Testing() && test.empty()) return;
+    const auto id = presence::AppId(g_discord_application_id, CV_DISCORD_APP_ID);
     if (id.empty()) return;
     if (!presence::ValidAppId(id)) {
         LOGR("discord: discord_application_id is not an application's ID (17 to 20 digits): not used");
         return;
     }
+    available = true;
+    const std::string test = TestSwitch("CV_PRESENCE_PIPE");
+    if (Testing() && test.empty()) return;
     std::thread(Run, id, g_discord_image.empty() ? std::string("icon") : g_discord_image, test).detach();
 }
 
-// the game's thread, at its read of the pad (keyboard.cpp KeyboardPad)
+// Called under the UI lock, after live settings from the launcher are applied.
+// No timer, guest reads or locks for a build without an application ID.
 void PresenceFrame() {
-    static std::atomic<int64_t> next{0};
-    int64_t now = Now(), due = next.load(std::memory_order_relaxed);
-    if (now < due || !next.compare_exchange_strong(due, now + 1000)) return;  // the game reads the pad on several threads
+    if (!available) return;
+    static int64_t next = 0;
+    if (enabled != g_discord_presence) {
+        enabled = g_discord_presence;
+        if (!enabled) {
+            std::lock_guard lock(Common().m);
+            Common().now = {};
+        }
+        next = 0;
+    }
+    if (!enabled) return;
+    const int64_t now = Now();
+    if (now < next) return;
+    next = now + 1000;
     const presence::State state = PresenceState();
     if (state.kind == presence::State::kKeep) return;
     std::lock_guard lock(Common().m);
@@ -263,7 +283,7 @@ void PresenceFrame() {
 std::string PresenceJson() {
     std::lock_guard lock(Common().m);
     const Shared& s = Common();
-    return "{\"on\":" + std::string(g_discord_presence ? "true" : "false") + ",\"details\":" + presence::Quote(s.now.details) +
+    return "{\"on\":" + std::string(enabled ? "true" : "false") + ",\"details\":" + presence::Quote(s.now.details) +
            ",\"state\":" + presence::Quote(s.now.state) + ",\"sent\":[" + presence::Quote(s.sent.details) + "," +
            presence::Quote(s.sent.state) + "]}";
 }
