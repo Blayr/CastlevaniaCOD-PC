@@ -1367,7 +1367,10 @@ void Twin(int port, input::Pad& p) {
     else if (port == 1) p = first;
 }
 
+void PresenceFrame();  // presence.cpp: the state for Discord, once a second
+
 void KeyboardPad(int port, input::Pad& p) {
+    PresenceFrame();
     RumbleFrame(port, false);
     Twin(port, p);
     // the PS2 layout: a controller's shoulders do what the Xbox's triggers do and its triggers what white and black
